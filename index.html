@@ -119,7 +119,7 @@
 
 <script>
 // ============================================================================
-// 1. ألوان الأراضي المميزة + بنك الأسئلة المحلي (12 فئة)
+// 1. ألوان الأراضي المميزة + بنك الأسئلة المحلي (50 فئة)
 // ============================================================================
 const TERRITORY_COLORS = [
   '#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2',
@@ -263,6 +263,63 @@ const QUESTION_BANK = {
     { c: '🥤', a: 'كأس عصير / Cup', p: 'glass cup with juice straw' }
   ]
 };
+
+// ---- فئات إضافية (صيغة مختصرة: "إيموجي عربي/English") ----
+const EXTRA_CATS = {
+  'حيوانات البحر': '🦈 قرش/Shark;🐙 أخطبوط/Octopus;🐢 سلحفاة بحرية/Sea Turtle;🦀 سرطان البحر/Crab;🐋 حوت/Whale;🦑 حبار/Squid;🦞 جراد البحر/Lobster;🪼 قنديل البحر/Jellyfish',
+  'حشرات': '🐝 نحلة/Bee;🦋 فراشة/Butterfly;🐜 نملة/Ant;🪲 خنفساء/Beetle;🦗 جندب/Grasshopper;🕷️ عنكبوت/Spider;🐞 دعسوقة/Ladybug;🦟 بعوضة/Mosquito',
+  'حيوانات أليفة': '🐱 قطة/Cat;🐶 كلب/Dog;🐰 أرنب/Rabbit;🐹 هامستر/Hamster;🐠 سمكة زينة/Goldfish;🦜 ببغاء أليف/Pet Parrot;🐴 حصان/Horse;🐢 سلحفاة/Tortoise',
+  'زواحف وبرمائيات': '🐊 تمساح/Crocodile;🐍 ثعبان/Snake;🦎 سحلية/Lizard;🐸 ضفدع/Frog;🦖 حرباء/Chameleon;🐢 سلحفاة/Turtle;🦎 عظاءة/Gecko;🐍 كوبرا/Cobra',
+  'ديناصورات': '🦖 تي ريكس/T-Rex;🦕 براكيوصور/Brachiosaurus;🦴 هيكل عظمي/Fossil Skeleton;🥚 بيضة ديناصور/Dinosaur Egg;🦣 ماموث/Mammoth;🐊 سربوصور/Spinosaurus;🌋 بركان/Volcano;🪨 حفرية/Fossil',
+  'آلات موسيقية': '🎸 جيتار/Guitar;🎹 بيانو/Piano;🥁 طبل/Drum;🎻 كمان/Violin;🎺 بوق/Trumpet;🎷 ساكسفون/Saxophone;🪕 بانجو/Banjo;🪈 ناي/Flute',
+  'ملابس': '👕 تيشيرت/T-Shirt;👖 بنطال/Jeans;👗 فستان/Dress;🧥 معطف/Coat;👟 حذاء رياضي/Sneakers;🧢 قبعة/Cap;🧣 وشاح/Scarf;🧤 قفازات/Gloves',
+  'مشروبات': '☕ قهوة/Coffee;🍵 شاي أخضر/Green Tea;🥛 حليب/Milk;🧃 عصير/Juice;🥤 مشروب غازي/Soda;🍹 كوكتيل فواكه/Mocktail;🧋 شاي بالحليب/Bubble Tea;💧 ماء/Water',
+  'حلويات': '🍰 كيكة/Cake;🍫 شوكولاتة/Chocolate;🍪 كوكيز/Cookie;🧁 كب كيك/Cupcake;🍮 كريم كراميل/Flan;🍭 مصاصة/Lollipop;🥧 فطيرة/Pie;🍬 حلوى/Candy',
+  'أدوات مدرسية': '✏️ قلم رصاص/Pencil;📏 مسطرة/Ruler;📚 كتب/Books;🎒 حقيبة مدرسية/Backpack;✂️ مقص/Scissors;🖍️ ألوان شمعية/Crayons;📐 مثلث هندسي/Set Square;📎 مشبك ورق/Paper Clip',
+  'أدوات منزلية': '🧹 مكنسة/Broom;🪣 دلو/Bucket;🧺 سلة غسيل/Laundry Basket;🕯️ شمعة/Candle;🔑 مفتاح/Key;🪞 مرآة/Mirror;🧽 إسفنجة/Sponge;💡 مصباح/Light Bulb',
+  'أثاث': '🛋️ كنبة/Sofa;🛏️ سرير/Bed;🪑 كرسي/Chair;🚪 باب/Door;🪟 نافذة/Window;🗄️ خزانة/Cabinet;🚿 دش/Shower;🪜 سلم/Ladder',
+  'أدوات ورشة': '🔨 مطرقة/Hammer;🔧 مفتاح ربط/Wrench;🪚 منشار/Saw;🔩 برغي/Screw;🧰 صندوق عدة/Toolbox;🪛 مفك/Screwdriver;⛏️ معول/Pickaxe;🧲 مغناطيس/Magnet',
+  'ألعاب أطفال': '🧸 دب دمية/Teddy Bear;🪀 يويو/Yo-Yo;🎲 نرد/Dice;♟️ شطرنج/Chess;🪁 طائرة ورقية/Kite;🧩 بازل/Puzzle;🎈 بالون/Balloon;🛝 زحليقة/Slide',
+  'أزهار ونباتات': '🌹 وردة/Rose;🌻 عباد الشمس/Sunflower;🌵 صبار/Cactus;🌴 نخلة/Palm Tree;🌷 توليب/Tulip;🍀 برسيم/Clover;🍄 فطر/Mushroom;🌲 صنوبر/Pine Tree',
+  'طقس وظواهر': '🌈 قوس قزح/Rainbow;⛈️ عاصفة رعدية/Thunderstorm;❄️ ثلج/Snow;🌪️ إعصار/Tornado;🌫️ ضباب/Fog;🌊 موجة/Wave;🔥 نار/Fire;☔ مطر/Rain',
+  'جواهر ومجوهرات': '💎 ألماس/Diamond;💍 خاتم/Ring;👑 تاج/Crown;📿 مسبحة/Prayer Beads;⌚ ساعة يد/Wristwatch;🪙 عملة ذهبية/Gold Coin;🔮 كرة بلورية/Crystal Ball;🧿 خرزة/Amulet',
+  'تضاريس وطبيعة': '⛰️ جبل/Mountain;🏝️ جزيرة/Island;🌋 بركان/Volcano;🏜️ صحراء/Desert;🏞️ شلال/Waterfall;🌅 شروق الشمس/Sunrise;🕳️ كهف/Cave;🌾 حقل/Field',
+  'جسم الإنسان': '👁️ عين/Eye;👂 أذن/Ear;🦷 سن/Tooth;🫀 قلب/Heart;🧠 دماغ/Brain;🦴 عظم/Bone;🫁 رئة/Lungs;🖐️ يد/Hand',
+  'سفر ومطار': '🧳 حقيبة سفر/Suitcase;🛂 جواز سفر/Passport;🎫 تذكرة/Ticket;🗺️ خريطة/Map;🧭 بوصلة/Compass;⛺ خيمة/Tent;🛄 استلام الأمتعة/Baggage Claim;🛫 إقلاع/Takeoff',
+  'مسرح وفنون': '🎭 أقنعة مسرح/Theater Masks;🎨 لوحة ألوان/Palette;🎬 كلاكيت/Clapperboard;🎤 ميكروفون/Microphone;🖼️ لوحة فنية/Painting;📸 تصوير/Photography;🎪 سيرك/Circus;🎞️ شريط فيلم/Film Reel',
+  'مأكولات عربية': '🍚 كبسة/Kabsa;🥙 شاورما/Shawarma;🧆 فلافل/Falafel;🥘 مندي/Mandi;🍯 عسل/Honey;🌴 تمر/Dates;🫓 خبز تنور/Flatbread;🥣 حمص/Hummus',
+  'مكسرات وبهارات': '🥜 فول سوداني/Peanut;🌰 كستناء/Chestnut;🌶️ فلفل حار/Chili;🧄 ثوم/Garlic;🧅 بصل/Onion;🫚 زنجبيل/Ginger;🧂 ملح/Salt;🫘 فاصوليا/Beans',
+  'أسماك': '🐟 سمكة/Fish;🐡 سمكة منتفخة/Pufferfish;🐠 سمكة استوائية/Tropical Fish;🦈 قرش أبيض/Great White;🍤 روبيان/Shrimp;🎣 صنارة/Fishing Rod;🦭 فقمة/Seal;🦦 قضاعة/Otter',
+  'مزرعة': '🐄 بقرة/Cow;🐑 خروف/Sheep;🐓 ديك/Rooster;🐖 خنزير/Pig;🐐 ماعز/Goat;🌽 ذرة/Corn;🚜 جرار/Farm Tractor;🥚 بيض/Eggs',
+  'معدات رياضية': '🏸 مضرب ريشة/Badminton Racket;🥅 مرمى/Goal Net;⛳ ملعب جولف/Golf Hole;🛹 لوح تزلج/Skateboard;🎿 زلاجات/Skis;🥋 زي كاراتيه/Karate Uniform;🏆 كأس/Trophy;🪂 مظلة/Parachute',
+  'حاسوب وإنترنت': '⌨️ لوحة مفاتيح/Keyboard;🖱️ فأرة/Mouse;💾 فلوبي/Floppy Disk;🔌 قابس كهرباء/Power Plug;📡 طبق استقبال/Satellite Dish;🔋 بطارية/Battery;🖥️ شاشة/Monitor;📶 واي فاي/WiFi',
+  'إكسسوارات': '👓 نظارة/Glasses;🕶️ نظارة شمسية/Sunglasses;👜 حقيبة يد/Handbag;🎀 فيونكة/Ribbon;👛 محفظة/Purse;🧢 كاب/Baseball Cap;💄 أحمر شفاه/Lipstick;☂️ مظلة مطر/Umbrella',
+  'مستشفى وطب': '💉 حقنة/Syringe;💊 دواء/Pills;🩺 سماعة طبيب/Stethoscope;🩹 لاصق جروح/Bandage;🌡️ ميزان حرارة/Thermometer;🏥 مستشفى/Hospital;🧬 حمض نووي/DNA;🔬 مجهر/Microscope',
+  'سوق ومتجر': '🛒 عربة تسوق/Shopping Cart;🏪 دكان/Convenience Store;💳 بطاقة بنكية/Credit Card;🧾 فاتورة/Receipt;🏷️ بطاقة سعر/Price Tag;🛍️ أكياس تسوق/Shopping Bags;💰 كيس نقود/Money Bag;🏧 صراف آلي/ATM',
+  'رموز وإشارات': '🛑 قف/Stop Sign;🚦 إشارة مرور/Traffic Light;⚠️ تحذير/Warning Sign;🚭 ممنوع التدخين/No Smoking;♻️ إعادة تدوير/Recycle;🧯 طفاية حريق/Fire Extinguisher;🚸 عبور مشاة/Crosswalk;☢️ إشعاع/Radiation Sign',
+  'مبانٍ ومنشآت': '🏰 قلعة/Castle;🌉 جسر/Bridge;🗼 برج اتصالات/Tower;🏟️ استاد/Stadium;🕌 مسجد/Mosque;🏭 مصنع/Factory;⛩️ معبد ياباني/Shinto Shrine;🛕 معبد هندي/Hindu Temple',
+  'مناسبات وأعياد': '🎂 عيد ميلاد/Birthday Cake;🎆 ألعاب نارية/Fireworks;🌙 هلال رمضان/Ramadan Crescent;🎁 هدية/Gift;🎄 شجرة ميلاد/Christmas Tree;🪔 فانوس/Lantern;🎓 تخرج/Graduation;💒 زفاف/Wedding',
+  'حضارات وتاريخ': '🏺 جرة أثرية/Ancient Vase;⚔️ سيوف/Swords;📜 مخطوطة/Scroll;🛡️ درع/Shield;🗿 تمثال موآي/Moai;🏛️ معبد يوناني/Parthenon;🪓 فأس/Axe;🧭 سفينة شراعية/Sailing Ship',
+  'غابة ومخيم': '🏕️ مخيم/Campsite;🔦 كشاف/Flashlight;🪵 حطب/Firewood;🔥 نار مخيم/Campfire;🦌 غزال/Deer;🐿️ سنجاب/Squirrel;🥾 حذاء جبلي/Hiking Boots;🦔 قنفذ/Hedgehog',
+  'مطعم وكافيه': '🍝 معكرونة/Pasta;🥗 سلطة/Salad;🍰 تشيز كيك/Cheesecake;🥪 ساندويتش/Sandwich;🍲 شوربة/Soup;🥩 ستيك/Steak;🧇 وافل/Waffle;🥞 بان كيك/Pancakes',
+  'سيارات وطرق': '🚗 سيارة/Car;🚕 تاكسي/Taxi;🚌 حافلة/Bus;🚓 سيارة شرطة/Police Car;🛻 بيك أب/Pickup Truck;🚲 دراجة هوائية/Bicycle;🛴 سكوتر/Scooter;⛽ محطة وقود/Gas Station',
+  'بحر وشاطئ': '🏖️ شاطئ/Beach;⛱️ مظلة شاطئ/Beach Umbrella;🏄 ركوب الأمواج/Surfing;🐚 صدفة/Seashell;⚓ مرساة/Anchor;🛟 طوق نجاة/Life Ring;⛵ قارب شراعي/Sailboat;🩴 شبشب/Flip Flops'
+};
+Object.keys(EXTRA_CATS).forEach(k => {
+  QUESTION_BANK[k] = EXTRA_CATS[k].split(';').map(s => {
+    const i = s.indexOf(' ');
+    const parts = s.slice(i + 1).split('/');
+    return { c: s.slice(0, i), a: parts[0] + ' / ' + parts[1], p: parts[1] };
+  });
+});
+
+// منع تكرار الأسئلة: نتذكر ما ظهر في اللعبة الحالية
+const qKey = (cat, it) => cat + '|' + (it && it.a);
+function markSeen(cat, it) {
+  if (!it) return;
+  window.__seenQ = window.__seenQ || new Set();
+  window.__seenQ.add(qKey(cat, it));
+}
 
 const ALL_CATS = Object.keys(QUESTION_BANK);
 
@@ -556,9 +613,15 @@ function triggerRandomizer() {
   }, 110);
 }
 
-function buildDuelItems(cat) {
+function buildDuelItems(cat, queued) {
   const bank = QUESTION_BANK[cat] || Object.values(QUESTION_BANK).flat();
-  const list = shuffle(bank);
+  const seen = window.__seenQ || new Set();
+  const inQ = new Set((queued || []).map(x => qKey(cat, x)));
+  let fresh = bank.filter(x => !seen.has(qKey(cat, x)) && !inQ.has(qKey(cat, x)));
+  if (!fresh.length) fresh = bank.filter(x => !inQ.has(qKey(cat, x)));
+  if (!fresh.length) fresh = bank;
+  const rest = bank.filter(x => !fresh.includes(x));
+  const list = shuffle(fresh).concat(shuffle(rest));
   return list.map(x => ({
     c: x.c,
     a: x.a,
@@ -751,9 +814,10 @@ function handleCommand(msg) {
       if (G.duel && G.phase === 'duel' && G.duel.run) {
         SFX.correct();
         G.duel.turn = 1 - G.duel.turn;
+        markSeen(G.duel.cat, G.duel.items[G.duel.i]);
         G.duel.i++;
         if (G.duel.items.length - G.duel.i < 4) {
-          G.duel.items.push(...buildDuelItems(G.duel.cat));
+          G.duel.items.push(...buildDuelItems(G.duel.cat, G.duel.items));
         }
         preloadNextImages(G.duel, 6);
         renderTablet();
@@ -764,9 +828,10 @@ function handleCommand(msg) {
       if (G.duel && G.phase === 'duel' && G.duel.run) {
         SFX.skip();
         G.duel.t[G.duel.turn] = Math.max(0, G.duel.t[G.duel.turn] - G.settings.skipPenalty);
+        markSeen(G.duel.cat, G.duel.items[G.duel.i]);
         G.duel.i++;
         if (G.duel.items.length - G.duel.i < 4) {
-          G.duel.items.push(...buildDuelItems(G.duel.cat));
+          G.duel.items.push(...buildDuelItems(G.duel.cat, G.duel.items));
         }
         if (G.duel.t[G.duel.turn] <= 0) { finishDuel(); return; }
         preloadNextImages(G.duel, 6);
@@ -775,6 +840,7 @@ function handleCommand(msg) {
       }
       break;
     case 'newGame':
+      window.__seenQ = new Set();
       G.phase = 'setup';
       G.duel = null;
       G.activePlayerId = null;
