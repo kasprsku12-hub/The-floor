@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>الأرضية - The Floor | شاشة العرض وتحكم الحكم</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #070a12;
+    --panel: #101626;
+    --panel-2: #172038;
+    --gold: #fbbf24;
+    --acc: #ff6b2b;
+    --ok: #22c55e;
+    --sk: #eab308;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background:
+      radial-gradient(circle at 50% -15%, rgba(255, 107, 43, 0.2), transparent 45%),
+      radial-gradient(circle at 10% 30%, rgba(56, 189, 248, 0.12), transparent 40%),
+      radial-gradient(circle at 90% 80%, rgba(251, 191, 36, 0.12), transparent 45%),
+      var(--bg);
+    color: #f8fafc;
+    font-family: 'Tajawal', system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    overflow-x: hidden;
+  }
+  .gold-text {
+    background: linear-gradient(135deg, #fef08a, #fbbf24 50%, #ff6b2b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .studio-card {
+    background: linear-gradient(160deg, rgba(23, 32, 56, 0.94), rgba(11, 16, 29, 0.96));
+    border: 1px solid rgba(251, 191, 36, 0.24);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .floor-tile {
+    position: relative;
+    border-radius: 14px;
+    border: 3px solid rgba(255, 255, 255, 0.22);
+    transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.35s ease;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  }
+  .floor-tile.active-owner {
+    border-color: #fef08a;
+    box-shadow: 0 0 0 3px #fbbf24, 0 0 32px rgba(251, 191, 36, 0.75);
+    transform: scale(1.03);
+    z-index: 10;
+    animation: pulseGold 1.1s infinite alternate;
+  }
+  .floor-tile.neighbor-pick {
+    border-color: #4ade80;
+    box-shadow: 0 0 0 3px #22c55e, 0 0 26px rgba(34, 197, 94, 0.65);
+    z-index: 8;
+    animation: pulseGreen 0.95s infinite alternate;
+  }
+  .floor-tile.random-scan {
+    border-color: #fff;
+    box-shadow: 0 0 28px rgba(255, 255, 255, 0.85);
+    transform: scale(1.05);
+    z-index: 12;
+  }
+  .floor-tile.dimmed {
+    opacity: 0.38;
+    filter: saturate(0.45);
+  }
+  @keyframes pulseGold {
+    to { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.35), 0 0 42px rgba(251, 191, 36, 0.95); }
+  }
+  @keyframes pulseGreen {
+    to { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.35), 0 0 34px rgba(34, 197, 94, 0.9); }
+  }
+  .tm {
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+  }
+  .tm.low {
+    color: #ef4444;
+    animation: blinkLow 0.5s infinite alternate;
+  }
+  @keyframes blinkLow { to { opacity: 0.5; transform: scale(1.03); } }
+  .qr-svg svg { display: block; width: 100%; height: 100%; }
+  .btn-touch {
+    transition: transform 0.1s ease, filter 0.15s ease;
+    cursor: pointer;
+  }
+  .btn-touch:active:not(:disabled) { transform: scale(0.96); }
+  .btn-touch:disabled { opacity: 0.4; cursor: not-allowed; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- الشريط العلوي البسيط للتابلت -->
+  <header id="topbar" class="sticky top-0 z-40 px-3 sm:px-5 h-14 flex items-center justify-between gap-2 bg-[#090d18]/90 backdrop-blur-md border-b border-amber-400/20"></header>
+
+  <!-- المحتوى الرئيسي (يتغير حسب وضع التابلت أو الجوال) -->
+  <main id="app" class="flex-1 flex flex-col"></main>
+
+  <!-- النوافذ المنبثقة (الباركود) -->
+  <div id="modalRoot"></div>
+
+<script>
+// ============================================================================
+// 1. ألوان الأراضي المميزة + بنك الأسئلة المحلي (50 فئة)
+// ============================================================================
+const TERRITORY_COLORS = [
+  '#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2',
+  '#db2777', '#4f46e5', '#0d9488', '#ca8a04', '#e11d48', '#0284c7',
+  '#65a30d', '#7c3aed', '#c2410c', '#059669'
+];
+
+const QUESTION_BANK = {
+  'حيوانات': [
+    { c: '🦁', a: 'أسد / Lion', p: 'african lion wildlife portrait' },
+    { c: '🐘', a: 'فيل / Elephant', p: 'african elephant savannah' },
+    { c: '🦒', a: 'زرافة / Giraffe', p: 'giraffe wildlife portrait' },
+    { c: '🐧', a: 'بطريق / Penguin', p: 'emperor penguin on ice' },
+    { c: '🐬', a: 'دلفين / Dolphin', p: 'dolphin jumping in ocean' },
+    { c: '🐼', a: 'باندا / Panda', p: 'giant panda eating bamboo' },
+    { c: '🐪', a: 'جمل / Camel', p: 'arabian camel desert sand' },
+    { c: '🦘', a: 'كنغر / Kangaroo', p: 'kangaroo australia wild' },
+    { c: '🦊', a: 'ثعلب / Fox', p: 'red fox in forest' },
+    { c: '🦓', a: 'حمار وحشي / Zebra', p: 'zebra savannah wildlife' },
+    { c: '🐺', a: 'ذئب / Wolf', p: 'grey wolf wild snow' },
+    { c: '🐻', a: 'دب / Bear', p: 'brown grizzly bear forest' }
+  ],
+  'أعلام دول': [
+    { c: '🇸🇦', a: 'السعودية / Saudi Arabia', p: 'flag of saudi arabia flat crisp' },
+    { c: '🇯🇵', a: 'اليابان / Japan', p: 'flag of japan flat crisp' },
+    { c: '🇧🇷', a: 'البرازيل / Brazil', p: 'flag of brazil flat crisp' },
+    { c: '🇫🇷', a: 'فرنسا / France', p: 'flag of france flat crisp' },
+    { c: '🇪🇬', a: 'مصر / Egypt', p: 'flag of egypt flat crisp' },
+    { c: '🇨🇦', a: 'كندا / Canada', p: 'flag of canada flat crisp' },
+    { c: '🇮🇹', a: 'إيطاليا / Italy', p: 'flag of italy flat crisp' },
+    { c: '🇰🇷', a: 'كوريا الجنوبية / South Korea', p: 'flag of south korea flat crisp' },
+    { c: '🇩🇪', a: 'ألمانيا / Germany', p: 'flag of germany flat crisp' },
+    { c: '🇦🇪', a: 'الإمارات / UAE', p: 'flag of united arab emirates flat' },
+    { c: '🇪🇸', a: 'إسبانيا / Spain', p: 'flag of spain flat crisp' },
+    { c: '🇬🇧', a: 'بريطانيا / UK', p: 'flag of united kingdom flat crisp' }
+  ],
+  'فواكه وخضار': [
+    { c: '🍉', a: 'بطيخ / Watermelon', p: 'fresh sliced red watermelon' },
+    { c: '🍌', a: 'موز / Banana', p: 'ripe yellow bananas bunch' },
+    { c: '🍓', a: 'فراولة / Strawberry', p: 'fresh red strawberries' },
+    { c: '🥕', a: 'جزر / Carrot', p: 'fresh orange carrots' },
+    { c: '🍍', a: 'أناناس / Pineapple', p: 'fresh pineapple tropical fruit' },
+    { c: '🥑', a: 'أفوكادو / Avocado', p: 'fresh sliced ripe avocado' },
+    { c: '🍇', a: 'عنب / Grapes', p: 'fresh purple grapes' },
+    { c: '🥦', a: 'بروكلي / Broccoli', p: 'fresh green broccoli' },
+    { c: '🍋', a: 'ليمون / Lemon', p: 'yellow fresh lemon fruit' },
+    { c: '🥭', a: 'مانجو / Mango', p: 'ripe mango fruit sliced' }
+  ],
+  'مهن': [
+    { c: '👨‍⚕️', a: 'طبيب / Doctor', p: 'doctor wearing stethoscope hospital' },
+    { c: '👨‍🍳', a: 'طباخ / Chef', p: 'chef cooking in kitchen' },
+    { c: '👨‍🚒', a: 'رجل إطفاء / Firefighter', p: 'firefighter helmet rescue' },
+    { c: '👨‍🚀', a: 'رائد فضاء / Astronaut', p: 'astronaut spacesuit moon' },
+    { c: '👮‍♂️', a: 'شرطي / Police Officer', p: 'police officer uniform' },
+    { c: '👨‍✈️', a: 'طيار / Pilot', p: 'airline pilot cockpit' },
+    { c: '👨‍⚖️', a: 'قاضي / Judge', p: 'judge gavel courtroom' },
+    { c: '👷‍♂️', a: 'مهندس / Engineer', p: 'civil engineer hard hat blueprints' },
+    { c: '🧑‍🏫', a: 'معلم / Teacher', p: 'teacher classroom blackboard' }
+  ],
+  'رياضات': [
+    { c: '⚽', a: 'كرة القدم / Football', p: 'soccer ball on green stadium pitch' },
+    { c: '🏀', a: 'كرة السلة / Basketball', p: 'basketball hoop court' },
+    { c: '🎾', a: 'تنس / Tennis', p: 'tennis racket and ball on court' },
+    { c: '🏊', a: 'سباحة / Swimming', p: 'swimmer in olympic pool' },
+    { c: '🥊', a: 'ملاكمة / Boxing', p: 'boxing gloves inside ring' },
+    { c: '🏐', a: 'كرة الطائرة / Volleyball', p: 'volleyball net beach' },
+    { c: '🏹', a: 'رماية السهام / Archery', p: 'archery bow and target' },
+    { c: '🚴', a: 'ركوب الدراجات / Cycling', p: 'road bicycle racing' },
+    { c: '🏓', a: 'تنس الطاولة / Ping Pong', p: 'table tennis paddle ball' }
+  ],
+  'مركبات': [
+    { c: '✈️', a: 'طائرة / Airplane', p: 'commercial passenger airplane sky' },
+    { c: '🚁', a: 'هليكوبتر / Helicopter', p: 'helicopter flying sky' },
+    { c: '🚄', a: 'قطار سريع / Bullet Train', p: 'modern high speed bullet train' },
+    { c: '🚢', a: 'سفينة / Ship', p: 'large cruise ship ocean' },
+    { c: '🚑', a: 'إسعاف / Ambulance', p: 'ambulance emergency vehicle' },
+    { c: '🚜', a: 'جرار زراعي / Tractor', p: 'farm tractor green field' },
+    { c: '🚀', a: 'صاروخ فضائي / Rocket', p: 'space rocket launch pad' },
+    { c: '🏍️', a: 'دراجة نارية / Motorcycle', p: 'sport motorcycle road' },
+    { c: '🚒', a: 'سيارة إطفاء / Fire Truck', p: 'red fire truck engine' }
+  ],
+  'أطعمة': [
+    { c: '🍕', a: 'بيتزا / Pizza', p: 'hot pepperoni pizza cheese' },
+    { c: '🍔', a: 'برغر / Burger', p: 'gourmet cheeseburger wooden board' },
+    { c: '🍣', a: 'سوشي / Sushi', p: 'japanese sushi platter' },
+    { c: '🌮', a: 'تاكو / Taco', p: 'mexican beef tacos fresh' },
+    { c: '🥐', a: 'كرواسون / Croissant', p: 'fresh baked golden croissant' },
+    { c: '🍦', a: 'آيس كريم / Ice Cream', p: 'ice cream cone scoops' },
+    { c: '🍜', a: 'رامن / Ramen', p: 'japanese ramen noodle bowl' },
+    { c: '🍩', a: 'دونات / Donut', p: 'glazed chocolate donut' },
+    { c: '🍟', a: 'بطاطس مقلية / Fries', p: 'crispy french fries bowl' }
+  ],
+  'معالم مشهورة': [
+    { c: '🗼', a: 'برج إيفل / Eiffel Tower', p: 'eiffel tower paris france' },
+    { c: '🕌', a: 'الكعبة المشرفة / Kaaba', p: 'masjid al haram kaaba makkah' },
+    { c: '🗽', a: 'تمثال الحرية / Statue of Liberty', p: 'statue of liberty new york' },
+    { c: '🏛️', a: 'الكولوسيوم / Colosseum', p: 'colosseum rome italy' },
+    { c: '🏜️', a: 'الأهرامات / Pyramids', p: 'great pyramids of giza egypt' },
+    { c: '🏯', a: 'سور الصين العظيم / Great Wall', p: 'great wall of china mountains' },
+    { c: '🕌', a: 'تاج محل / Taj Mahal', p: 'taj mahal agra india' },
+    { c: '🏙️', a: 'برج خليفة / Burj Khalifa', p: 'burj khalifa dubai skyline' }
+  ],
+  'طيور': [
+    { c: '🦅', a: 'نسر / Eagle', p: 'bald eagle flying sky' },
+    { c: '🦉', a: 'بومة / Owl', p: 'snowy owl perched branch' },
+    { c: '🦩', a: 'فلامنغو / Flamingo', p: 'pink flamingo standing water' },
+    { c: '🦚', a: 'طاووس / Peacock', p: 'peacock colorful feathers open' },
+    { c: '🦜', a: 'ببغاء / Parrot', p: 'colorful macaw parrot branch' },
+    { c: '🦢', a: 'بجعة / Swan', p: 'white swan lake water' },
+    { c: '🦆', a: 'بطة / Duck', p: 'mallard duck pond water' },
+    { c: '🕊️', a: 'حمامة / Dove', p: 'white dove flying' }
+  ],
+  'كواكب وفضاء': [
+    { c: '☀️', a: 'الشمس / Sun', p: 'the sun solar flare space' },
+    { c: '🌙', a: 'القمر / Moon', p: 'full moon night sky detailed' },
+    { c: '🪐', a: 'زحل / Saturn', p: 'planet saturn rings space' },
+    { c: '🔴', a: 'المريخ / Mars', p: 'planet mars red surface space' },
+    { c: '🌍', a: 'الأرض / Earth', p: 'planet earth from outer space' },
+    { c: '☄️', a: 'مذنب / Comet', p: 'bright comet tail space' },
+    { c: '🌌', a: 'مجرة درب التبانة / Milky Way', p: 'milky way galaxy stars' },
+    { c: '🔭', a: 'تلسكوب / Telescope', p: 'space telescope observatory' }
+  ],
+  'أجهزة إلكترونية': [
+    { c: '📱', a: 'هاتف ذكي / Smartphone', p: 'modern smartphone sleek desk' },
+    { c: '💻', a: 'لابتوب / Laptop', p: 'modern laptop computer studio' },
+    { c: '🎧', a: 'سماعات رأس / Headphones', p: 'wireless over ear headphones' },
+    { c: '📷', a: 'كاميرا / Camera', p: 'dslr camera lens studio' },
+    { c: '🎮', a: 'يد تحكم / Controller', p: 'modern gaming controller' },
+    { c: '⌚', a: 'ساعة ذكية / Smartwatch', p: 'smartwatch on wrist close up' },
+    { c: '📺', a: 'تلفاز / TV', p: 'large flat screen smart tv' },
+    { c: '🖨️', a: 'طابعة / Printer', p: 'modern office printer' }
+  ],
+  'أدوات مطبخ': [
+    { c: '🔪', a: 'سكين / Knife', p: 'stainless steel chef knife' },
+    { c: '🍳', a: 'مقلاة / Frying Pan', p: 'nonstick frying pan kitchen' },
+    { c: '🥄', a: 'ملعقة / Spoon', p: 'silver metal spoon cutlery' },
+    { c: '☕', a: 'كوب قهوة / Mug', p: 'ceramic coffee mug table' },
+    { c: '🫖', a: 'إبريق شاي / Teapot', p: 'classic teapot kitchen' },
+    { c: '🍽️', a: 'صحن / Plate', p: 'white ceramic dinner plate' },
+    { c: '🧊', a: 'مكعبات ثلج / Ice Cubes', p: 'clear ice cubes close up' },
+    { c: '🥤', a: 'كأس عصير / Cup', p: 'glass cup with juice straw' }
+  ]
+};
+
+// ---- فئات إضافية (صيغة مختصرة: "إيموجي عربي/English") ----
+const EXTRA_CATS = {
+  'حيوانات البحر': '🦈 قرش/Shark;🐙 أخطبوط/Octopus;🐢 سلحفاة بحرية/Sea Turtle;🦀 سرطان البحر/Crab;🐋 حوت/Whale;🦑 حبار/Squid;🦞 جراد البحر/Lobster;🪼 قنديل البحر/Jellyfish',
+  'حشرات': '🐝 نحلة/Bee;🦋 فراشة/Butterfly;🐜 نملة/Ant;🪲 خنفساء/Beetle;🦗 جندب/Grasshopper;🕷️ عنكبوت/Spider;🐞 دعسوقة/Ladybug;🦟 بعوضة/Mosquito',
+  'حيوانات أليفة': '🐱 قطة/Cat;🐶 كلب/Dog;🐰 أرنب/Rabbit;🐹 هامستر/Hamster;🐠 سمكة زينة/Goldfish;🦜 ببغاء أليف/Pet Parrot;🐴 حصان/Horse;🐢 سلحفاة/Tortoise',
+  'زواحف وبرمائيات': '🐊 تمساح/Crocodile;🐍 ثعبان/Snake;🦎 سحلية/Lizard;🐸 ضفدع/Frog;🦖 حرباء/Chameleon;🐢 سلحفاة/Turtle;🦎 عظاءة/Gecko;🐍 كوبرا/Cobra',
+  'ديناصورات': '🦖 تي ريكس/T-Rex;🦕 براكيوصور/Brachiosaurus;🦴 هيكل عظمي/Fossil Skeleton;🥚 بيضة ديناصور/Dinosaur Egg;🦣 ماموث/Mammoth;🐊 سربوصور/Spinosaurus;🌋 بركان/Volcano;🪨 حفرية/Fossil',
+  'آلات موسيقية': '🎸 جيتار/Guitar;🎹 بيانو/Piano;🥁 طبل/Drum;🎻 كمان/Violin;🎺 بوق/Trumpet;🎷 ساكسفون/Saxophone;🪕 بانجو/Banjo;🪈 ناي/Flute',
+  'ملابس': '👕 تيشيرت/T-Shirt;👖 بنطال/Jeans;👗 فستان/Dress;🧥 معطف/Coat;👟 حذاء رياضي/Sneakers;🧢 قبعة/Cap;🧣 وشاح/Scarf;🧤 قفازات/Gloves',
+  'مشروبات': '☕ قهوة/Coffee;🍵 شاي أخضر/Green Tea;🥛 حليب/Milk;🧃 عصير/Juice;🥤 مشروب غازي/Soda;🍹 كوكتيل فواكه/Mocktail;🧋 شاي بالحليب/Bubble Tea;💧 ماء/Water',
+  'حلويات': '🍰 كيكة/Cake;🍫 شوكولاتة/Chocolate;🍪 كوكيز/Cookie;🧁 كب كيك/Cupcake;🍮 كريم كراميل/Flan;🍭 مصاصة/Lollipop;🥧 فطيرة/Pie;🍬 حلوى/Candy',
+  'أدوات مدرسية': '✏️ قلم رصاص/Pencil;📏 مسطرة/Ruler;📚 كتب/Books;🎒 حقيبة مدرسية/Backpack;✂️ مقص/Scissors;🖍️ ألوان شمعية/Crayons;📐 مثلث هندسي/Set Square;📎 مشبك ورق/Paper Clip',
+  'أدوات منزلية': '🧹 مكنسة/Broom;🪣 دلو/Bucket;🧺 سلة غسيل/Laundry Basket;🕯️ شمعة/Candle;🔑 مفتاح/Key;🪞 مرآة/Mirror;🧽 إسفنجة/Sponge;💡 مصباح/Light Bulb',
+  'أثاث': '🛋️ كنبة/Sofa;🛏️ سرير/Bed;🪑 كرسي/Chair;🚪 باب/Door;🪟 نافذة/Window;🗄️ خزانة/Cabinet;🚿 دش/Shower;🪜 سلم/Ladder',
+  'أدوات ورشة': '🔨 مطرقة/Hammer;🔧 مفتاح ربط/Wrench;🪚 منشار/Saw;🔩 برغي/Screw;🧰 صندوق عدة/Toolbox;🪛 مفك/Screwdriver;⛏️ معول/Pickaxe;🧲 مغناطيس/Magnet',
+  'ألعاب أطفال': '🧸 دب دمية/Teddy Bear;🪀 يويو/Yo-Yo;🎲 نرد/Dice;♟️ شطرنج/Chess;🪁 طائرة ورقية/Kite;🧩 بازل/Puzzle;🎈 بالون/Balloon;🛝 زحليقة/Slide',
+  'أزهار ونباتات': '🌹 وردة/Rose;🌻 عباد الشمس/Sunflower;🌵 صبار/Cactus;🌴 نخلة/Palm Tree;🌷 توليب/Tulip;🍀 برسيم/Clover;🍄 فطر/Mushroom;🌲 صنوبر/Pine Tree',
+  'طقس وظواهر': '🌈 قوس قزح/Rainbow;⛈️ عاصفة رعدية/Thunderstorm;❄️ ثلج/Snow;🌪️ إعصار/Tornado;🌫️ ضباب/Fog;🌊 موجة/Wave;🔥 نار/Fire;☔ مطر/Rain',
+  'جواهر ومجوهرات': '💎 ألماس/Diamond;💍 خاتم/Ring;👑 تاج/Crown;📿 مسبحة/Prayer Beads;⌚ ساعة يد/Wristwatch;🪙 عملة ذهبية/Gold Coin;🔮 كرة بلورية/Crystal Ball;🧿 خرزة/Amulet',
+  'تضاريس وطبيعة': '⛰️ جبل/Mountain;🏝️ جزيرة/Island;🌋 بركان/Volcano;🏜️ صحراء/Desert;🏞️ شلال/Waterfall;🌅 شروق الشمس/Sunrise;🕳️ كهف/Cave;🌾 حقل/Field',
+  'جسم الإنسان': '👁️ عين/Eye;👂 أذن/Ear;🦷 سن/Tooth;🫀 قلب/Heart;🧠 دماغ/Brain;🦴 عظم/Bone;🫁 رئة/Lungs;🖐️ يد/Hand',
+  'سفر ومطار': '🧳 حقيبة سفر/Suitcase;🛂 جواز سفر/Passport;🎫 تذكرة/Ticket;🗺️ خريطة/Map;🧭 بوصلة/Compass;⛺ خيمة/Tent;🛄 استلام الأمتعة/Baggage Claim;🛫 إقلاع/Takeoff',
+  'مسرح وفنون': '🎭 أقنعة مسرح/Theater Masks;🎨 لوحة ألوان/Palette;🎬 كلاكيت/Clapperboard;🎤 ميكروفون/Microphone;🖼️ لوحة فنية/Painting;📸 تصوير/Photography;🎪 سيرك/Circus;🎞️ شريط فيلم/Film Reel',
+  'مأكولات عربية': '🍚 كبسة/Kabsa;🥙 شاورما/Shawarma;🧆 فلافل/Falafel;🥘 مندي/Mandi;🍯 عسل/Honey;🌴 تمر/Dates;🫓 خبز تنور/Flatbread;🥣 حمص/Hummus',
+  'مكسرات وبهارات': '🥜 فول سوداني/Peanut;🌰 كستناء/Chestnut;🌶️ فلفل حار/Chili;🧄 ثوم/Garlic;🧅 بصل/Onion;🫚 زنجبيل/Ginger;🧂 ملح/Salt;🫘 فاصوليا/Beans',
+  'أسماك': '🐟 سمكة/Fish;🐡 سمكة منتفخة/Pufferfish;🐠 سمكة استوائية/Tropical Fish;🦈 قرش أبيض/Great White;🍤 روبيان/Shrimp;🎣 صنارة/Fishing Rod;🦭 فقمة/Seal;🦦 قضاعة/Otter',
+  'مزرعة': '🐄 بقرة/Cow;🐑 خروف/Sheep;🐓 ديك/Rooster;🐖 خنزير/Pig;🐐 ماعز/Goat;🌽 ذرة/Corn;🚜 جرار/Farm Tractor;🥚 بيض/Eggs',
+  'معدات رياضية': '🏸 مضرب ريشة/Badminton Racket;🥅 مرمى/Goal Net;⛳ ملعب جولف/Golf Hole;🛹 لوح تزلج/Skateboard;🎿 زلاجات/Skis;🥋 زي كاراتيه/Karate Uniform;🏆 كأس/Trophy;🪂 مظلة/Parachute',
+  'حاسوب وإنترنت': '⌨️ لوحة مفاتيح/Keyboard;🖱️ فأرة/Mouse;💾 فلوبي/Floppy Disk;🔌 قابس كهرباء/Power Plug;📡 طبق استقبال/Satellite Dish;🔋 بطارية/Battery;🖥️ شاشة/Monitor;📶 واي فاي/WiFi',
+  'إكسسوارات': '👓 نظارة/Glasses;🕶️ نظارة شمسية/Sunglasses;👜 حقيبة يد/Handbag;🎀 فيونكة/Ribbon;👛 محفظة/Purse;🧢 كاب/Baseball Cap;💄 أحمر شفاه/Lipstick;☂️ مظلة مطر/Umbrella',
+  'مستشفى وطب': '💉 حقنة/Syringe;💊 دواء/Pills;🩺 سماعة طبيب/Stethoscope;🩹 لاصق جروح/Bandage;🌡️ ميزان حرارة/Thermometer;🏥 مستشفى/Hospital;🧬 حمض نووي/DNA;🔬 مجهر/Microscope',
+  'سوق ومتجر': '🛒 عربة تسوق/Shopping Cart;🏪 دكان/Convenience Store;💳 بطاقة بنكية/Credit Card;🧾 فاتورة/Receipt;🏷️ بطاقة سعر/Price Tag;🛍️ أكياس تسوق/Shopping Bags;💰 كيس نقود/Money Bag;🏧 صراف آلي/ATM',
+  'رموز وإشارات': '🛑 قف/Stop Sign;🚦 إشارة مرور/Traffic Light;⚠️ تحذير/Warning Sign;🚭 ممنوع التدخين/No Smoking;♻️ إعادة تدوير/Recycle;🧯 طفاية حريق/Fire Extinguisher;🚸 عبور مشاة/Crosswalk;☢️ إشعاع/Radiation Sign',
+  'مبانٍ ومنشآت': '🏰 قلعة/Castle;🌉 جسر/Bridge;🗼 برج اتصالات/Tower;🏟️ استاد/Stadium;🕌 مسجد/Mosque;🏭 مصنع/Factory;⛩️ معبد ياباني/Shinto Shrine;🛕 معبد هندي/Hindu Temple',
+  'مناسبات وأعياد': '🎂 عيد ميلاد/Birthday Cake;🎆 ألعاب نارية/Fireworks;🌙 هلال رمضان/Ramadan Crescent;🎁 هدية/Gift;🎄 شجرة ميلاد/Christmas Tree;🪔 فانوس/Lantern;🎓 تخرج/Graduation;💒 زفاف/Wedding',
+  'حضارات وتاريخ': '🏺 جرة أثرية/Ancient Vase;⚔️ سيوف/Swords;📜 مخطوطة/Scroll;🛡️ درع/Shield;🗿 تمثال موآي/Moai;🏛️ معبد يوناني/Parthenon;🪓 فأس/Axe;🧭 سفينة شراعية/Sailing Ship',
+  'غابة ومخيم': '🏕️ مخيم/Campsite;🔦 كشاف/Flashlight;🪵 حطب/Firewood;🔥 نار مخيم/Campfire;🦌 غزال/Deer;🐿️ سنجاب/Squirrel;🥾 حذاء جبلي/Hiking Boots;🦔 قنفذ/Hedgehog',
+  'مطعم وكافيه': '🍝 معكرونة/Pasta;🥗 سلطة/Salad;🍰 تشيز كيك/Cheesecake;🥪 ساندويتش/Sandwich;🍲 شوربة/Soup;🥩 ستيك/Steak;🧇 وافل/Waffle;🥞 بان كيك/Pancakes',
+  'سيارات وطرق': '🚗 سيارة/Car;🚕 تاكسي/Taxi;🚌 حافلة/Bus;🚓 سيارة شرطة/Police Car;🛻 بيك أب/Pickup Truck;🚲 دراجة هوائية/Bicycle;🛴 سكوتر/Scooter;⛽ محطة وقود/Gas Station',
+  'بحر وشاطئ': '🏖️ شاطئ/Beach;⛱️ مظلة شاطئ/Beach Umbrella;🏄 ركوب الأمواج/Surfing;🐚 صدفة/Seashell;⚓ مرساة/Anchor;🛟 طوق نجاة/Life Ring;⛵ قارب شراعي/Sailboat;🩴 شبشب/Flip Flops'
+};
+Object.keys(EXTRA_CATS).forEach(k => {
+  QUESTION_BANK[k] = EXTRA_CATS[k].split(';').map(s => {
+    const i = s.indexOf(' ');
+    const parts = s.slice(i + 1).split('/');
+    return { c: s.slice(0, i), a: parts[0] + ' / ' + parts[1], p: parts[1] };
+  });
+});
+
+// منع تكرار الأسئلة: نتذكر ما ظهر في اللعبة الحالية
+const qKey = (cat, it) => cat + '|' + (it && it.a);
+function markSeen(cat, it) {
+  if (!it) return;
+  window.__seenQ = window.__seenQ || new Set();
+  window.__seenQ.add(qKey(cat, it));
+}
+
+const ALL_CATS = Object.keys(QUESTION_BANK);
+
+// ============================================================================
+// 2. المؤثرات الصوتية (Web Audio API - تعمل في المتصفح بدون ملفات صوت خارجية)
+// ============================================================================
+const SFX = {
+  ctx: null,
+  muted: localStorage.getItem('tf_mute') === '1',
+  ensure() {
+    if (this.muted) return null;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+  tone(freq, dur, type = 'sine', vol = 0.14, delay = 0) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + dur);
+  },
+  click() { this.tone(540, 0.045, 'triangle', 0.08); },
+  tick(urgent) { this.tone(urgent ? 980 : 680, urgent ? 0.075 : 0.04, 'square', urgent ? 0.11 : 0.055); },
+  correct() {
+    this.tone(523.25, 0.11, 'sine', 0.15, 0);
+    this.tone(659.25, 0.13, 'sine', 0.15, 0.08);
+    this.tone(783.99, 0.22, 'triangle', 0.17, 0.16);
+  },
+  skip() {
+    this.tone(290, 0.12, 'sawtooth', 0.11, 0);
+    this.tone(210, 0.18, 'sawtooth', 0.11, 0.09);
+  },
+  win() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f, i === 3 ? 0.45 : 0.16, 'triangle', 0.17, i * 0.1);
+    });
+  },
+  toggle() {
+    this.muted = !this.muted;
+    localStorage.setItem('tf_mute', this.muted ? '1' : '0');
+    if (!IS_HOST) renderTopbar();
+  }
+};
+
+// ============================================================================
+// 3. المزامنة الفورية عبر MQTT (جهازين مختلفين) + BroadcastChannel (نفس الجهاز)
+// ============================================================================
+const hashMatch = location.hash.match(/#host=?([A-Za-z0-9_-]*)/);
+const IS_HOST = !!hashMatch;
+let ROOM_ID = (hashMatch && hashMatch[1]) ? hashMatch[1].toUpperCase() : String(Math.floor(1000 + Math.random() * 9000));
+
+let mqttClient = null;
+let mqttReady = false;
+let bc = null;
+let HOST_CONNECTED = false;
+let LAST_HOST_PING = 0;
+let LAST_CMD_ID = '';
+
+function getTopics(room) {
+  return {
+    state: `thefloor/ar/v3/${room}/state`,
+    cmd: `thefloor/ar/v3/${room}/cmd`
+  };
+}
+
+function initSync(room, onMessage) {
+  // 1) BroadcastChannel للاختبار السريع بين تبويبين في نفس الجهاز
+  try {
+    if (bc) bc.close();
+    if ('BroadcastChannel' in window) {
+      bc = new BroadcastChannel('thefloor_bc_' + room);
+      bc.onmessage = e => onMessage(e.data);
+    }
+  } catch (e) {}
+
+  // 2) MQTT over WebSockets لربط التابلت والجوال عبر الإنترنت
+  try {
+    if (mqttClient) { mqttClient.end(true); mqttClient = null; }
+    if (typeof mqtt !== 'undefined') {
+      const topics = getTopics(room);
+      mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+        clientId: (IS_HOST ? 'tf_host_' : 'tf_tab_') + Math.random().toString(16).slice(2, 10),
+        clean: true,
+        reconnectPeriod: 2500,
+        connectTimeout: 8000
+      });
+      mqttClient.on('connect', () => {
+        mqttReady = true;
+        mqttClient.subscribe(IS_HOST ? topics.state : topics.cmd, { qos: 0 });
+        if (IS_HOST) publishCmd('ping');
+        else publishState();
+        updateConnUI();
+      });
+      mqttClient.on('close', () => { mqttReady = false; updateConnUI(); });
+      mqttClient.on('error', () => { mqttReady = false; updateConnUI(); });
+      mqttClient.on('message', (topic, payload) => {
+        try {
+          const data = JSON.parse(payload.toString());
+          onMessage(data);
+        } catch (err) {}
+      });
+    }
+  } catch (e) {}
+}
+
+function publishMsg(kind, payload) {
+  const msg = { kind, payload, id: Math.random().toString(36).slice(2, 9), ts: Date.now() };
+  try { if (bc) bc.postMessage(msg); } catch (e) {}
+  try {
+    if (mqttClient && mqttReady) {
+      const topics = getTopics(ROOM_ID);
+      mqttClient.publish(kind === 'state' ? topics.state : topics.cmd, JSON.stringify(msg), { qos: 0, retain: kind === 'state' });
+    }
+  } catch (e) {}
+}
+
+function updateConnUI() {
+  if (!IS_HOST) renderTopbar();
+  else {
+    const badge = document.getElementById('hostConnBadge');
+    if (badge) {
+      badge.textContent = mqttReady ? '● متصل بالشبكة' : '○ جاري الاتصال...';
+      badge.className = mqttReady ? 'text-emerald-400 font-bold text-xs' : 'text-amber-400 font-bold text-xs';
+    }
+  }
+}
+
+// ============================================================================
+// 4. أدوات عامة + توليد الصور بالتحميل المسبق لـ 6 أسئلة
+// ============================================================================
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => [...a].sort(() => Math.random() - 0.5);
+const fmt = t => t >= 10 ? String(Math.ceil(t)) : Math.max(0, t).toFixed(1);
+
+const IMG_CACHE = new Map();
+function buildImgUrl(prompt) {
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ', clear realistic photo, centered, no text')}?width=512&height=384&nologo=true`;
+}
+function preloadImage(url) {
+  if (!url) return null;
+  if (IMG_CACHE.has(url)) return IMG_CACHE.get(url);
+  const entry = { status: 'loading', img: new Image() };
+  entry.img.onload = () => {
+    entry.status = 'ready';
+    if (!IS_HOST && G.phase === 'duel' && G.duel) {
+      const cur = G.duel.items[G.duel.i];
+      if (cur && cur.imgUrl === url) {
+        const im = document.getElementById('clueImg');
+        const fb = document.getElementById('clueFb');
+        if (im) { im.src = url; im.style.display = 'block'; }
+        if (fb) fb.style.display = 'none';
+      }
+    }
+  };
+  entry.img.onerror = () => { entry.status = 'error'; };
+  entry.img.src = url;
+  IMG_CACHE.set(url, entry);
+  return entry;
+}
+function preloadNextImages(duel, count = 6) {
+  if (!duel || G.settings.displayMode !== 'images') return;
+  for (let k = duel.i; k < Math.min(duel.items.length, duel.i + count); k++) {
+    if (duel.items[k]?.imgUrl) preloadImage(duel.items[k].imgUrl);
+  }
+}
+
+function makeQR(text, cell = 6) {
+  try {
+    if (typeof qrcode !== 'function') return '<span class="text-xs text-slate-600">مكتبة QR غير محمّلة</span>';
+    const o = qrcode(0, 'M');
+    o.addData(text);
+    o.make();
+    return o.createSvgTag(cell, 2);
+  } catch (e) {
+    return '<span class="text-xs text-slate-600">تعذر توليد الباركود</span>';
+  }
+}
+
+// ============================================================================
+// 5. منطق اللعبة الحقيقي للأرضية (الشبكة + التجاور + الاستيلاء على المربعات)
+// ============================================================================
+const G = {
+  phase: 'setup', // setup | board | randomizing | pick | duel | postDuel | win
+  settings: {
+    timerSec: 45,
+    skipPenalty: 3,
+    displayMode: 'images' // 'images' | 'emoji'
+  },
+  players: [], // { id, name, category, color, alive }
+  grid: { cols: 0, rows: 0, tiles: [] }, // tiles: { index, r, c, ownerId }
+  activePlayerId: null,
+  scanTileIndex: -1,
+  duel: null, // { challengerId, defenderId, cat, t:[45,45], turn:0, items:[], i:0, run:false, started:false, last:0 }
+  winnerInfo: null, // { winnerId, loserId, conqueredCount }
+  msg: ''
+};
+
+function getPlayer(id) { return G.players.find(p => p.id === id) || null; }
+function alivePlayers() { return G.players.filter(p => p.alive); }
+
+function countTiles(playerId) {
+  return G.grid.tiles.filter(t => t.ownerId === playerId).length;
+}
+
+// حساب اللاعبين الجيران الملامسين (أعلى، أسفل، يمين، يسار) لأي مربع يملكه اللاعب النشط
+function getAdjacentEnemyIds(playerId) {
+  const { cols, rows, tiles } = G.grid;
+  const enemySet = new Set();
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  tiles.forEach(t => {
+    if (t.ownerId !== playerId) return;
+    dirs.forEach(([dr, dc]) => {
+      const nr = t.r + dr, nc = t.c + dc;
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return;
+      const nb = tiles.find(x => x.r === nr && x.c === nc);
+      if (nb && nb.ownerId !== playerId) enemySet.add(nb.ownerId);
+    });
+  });
+  return Array.from(enemySet);
+}
+
+function buildGrid() {
+  const n = G.players.length;
+  const cols = Math.max(2, Math.ceil(Math.sqrt(n * 1.4)));
+  const rows = Math.ceil(n / cols);
+  const shuffledPlayers = shuffle(G.players);
+  const tiles = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    tiles.push({ index: i, r, c, ownerId: shuffledPlayers[i].id });
+  }
+  G.grid = { cols, rows, tiles };
+}
+
+function startGame() {
+  if (G.players.length < 2) return;
+  const free = ALL_CATS.filter(c => !G.players.some(p => p.category === c));
+  const pool = shuffle(free.length ? free : ALL_CATS);
+  G.players.forEach((p, i) => {
+    p.alive = true;
+    p.color = TERRITORY_COLORS[i % TERRITORY_COLORS.length];
+    if (!p.category) p.category = pool[i % pool.length];
+  });
+  buildGrid();
+  G.activePlayerId = null;
+  G.duel = null;
+  G.winnerInfo = null;
+  G.phase = 'board';
+  G.msg = 'الأرضية جاهزة! بانتظار الاختيار العشوائي من جوال الحكم';
+  renderTablet();
+  publishState();
+}
+
+function triggerRandomizer() {
+  const al = alivePlayers();
+  if (al.length < 2) return;
+  G.phase = 'randomizing';
+  G.activePlayerId = null;
+  G.msg = '🎲 جاري اختيار المتحدّي عشوائياً...';
+  let step = 0;
+  const iv = setInterval(() => {
+    step++;
+    const randomTile = rnd(G.grid.tiles);
+    G.scanTileIndex = randomTile.index;
+    SFX.click();
+    renderTablet();
+    if (step >= 14) {
+      clearInterval(iv);
+      const chosen = rnd(al);
+      G.activePlayerId = chosen.id;
+      G.scanTileIndex = -1;
+      G.phase = 'pick';
+      G.msg = `${chosen.name}: اختر خصمك من الجيران الملامسين!`;
+      SFX.correct();
+      renderTablet();
+      publishState();
+    }
+  }, 110);
+}
+
+function buildDuelItems(cat, queued) {
+  const bank = QUESTION_BANK[cat] || Object.values(QUESTION_BANK).flat();
+  const seen = window.__seenQ || new Set();
+  const inQ = new Set((queued || []).map(x => qKey(cat, x)));
+  let fresh = bank.filter(x => !seen.has(qKey(cat, x)) && !inQ.has(qKey(cat, x)));
+  if (!fresh.length) fresh = bank.filter(x => !inQ.has(qKey(cat, x)));
+  if (!fresh.length) fresh = bank;
+  const rest = bank.filter(x => !fresh.includes(x));
+  const list = shuffle(fresh).concat(shuffle(rest));
+  return list.map(x => ({
+    c: x.c,
+    a: x.a,
+    p: x.p,
+    imgUrl: (G.settings.displayMode === 'images' && x.p) ? buildImgUrl(x.p) : ''
+  }));
+}
+
+function startDuel(defenderId) {
+  const challenger = getPlayer(G.activePlayerId);
+  const defender = getPlayer(defenderId);
+  if (!challenger || !defender) return;
+  const cat = defender.category;
+  const items = buildDuelItems(cat);
+  G.duel = {
+    challengerId: challenger.id,
+    defenderId: defender.id,
+    cat,
+    t: [G.settings.timerSec, G.settings.timerSec],
+    turn: 0, // 0 = challenger, 1 = defender
+    items,
+    i: 0,
+    run: false,
+    started: false,
+    last: performance.now(),
+    lastTickSec: -1
+  };
+  G.phase = 'duel';
+  preloadNextImages(G.duel, 6);
+  renderTablet();
+  publishState();
+}
+
+function finishDuel() {
+  const d = G.duel;
+  if (!d) return;
+  d.run = false;
+  d.t[d.turn] = 0;
+  SFX.win();
+
+  const loserId = d.turn === 0 ? d.challengerId : d.defenderId;
+  const winnerId = d.turn === 0 ? d.defenderId : d.challengerId;
+  const winner = getPlayer(winnerId);
+  const loser = getPlayer(loserId);
+
+  let conqueredCount = 0;
+  G.grid.tiles.forEach(t => {
+    if (t.ownerId === loserId) {
+      t.ownerId = winnerId;
+      conqueredCount++;
+    }
+  });
+  loser.alive = false;
+  G.activePlayerId = winnerId;
+  G.winnerInfo = { winnerId, loserId, conqueredCount };
+
+  if (alivePlayers().length <= 1) {
+    G.phase = 'win';
+    G.msg = `🏆 فاز ${winner.name} بالأرضية كاملة!`;
+  } else {
+    G.phase = 'postDuel';
+    G.msg = `🏆 فاز ${winner.name} واستولى على أرض ${loser.name}!`;
+  }
+  renderTablet();
+  publishState();
+}
+
+// ============================================================================
+// 6. استقبال أوامر الحكم (على التابلت) + إرسال الحالة
+// ============================================================================
+function buildSnapshot() {
+  const adjIds = (G.activePlayerId && (G.phase === 'pick' || G.phase === 'postDuel'))
+    ? getAdjacentEnemyIds(G.activePlayerId)
+    : [];
+  const snap = {
+    room: ROOM_ID,
+    phase: G.phase,
+    settings: G.settings,
+    msg: G.msg,
+    activePlayerId: G.activePlayerId,
+    adjacentEnemyIds: adjIds,
+    winnerInfo: G.winnerInfo,
+    players: G.players.map(p => ({ ...p, tileCount: countTiles(p.id) }))
+  };
+  if (G.phase === 'duel' && G.duel) {
+    const d = G.duel;
+    const it = d.items[d.i];
+    const p0 = getPlayer(d.challengerId);
+    const p1 = getPlayer(d.defenderId);
+    snap.duel = {
+      p0Name: p0?.name || '', p0Color: p0?.color || '#2563eb',
+      p1Name: p1?.name || '', p1Color: p1?.color || '#dc2626',
+      cat: d.cat,
+      idx: d.i + 1,
+      t: [d.t[0], d.t[1]],
+      turn: d.turn,
+      run: d.run,
+      started: d.started,
+      clue: it ? it.c : '',
+      ans: it ? it.a : ''
+    };
+  }
+  return snap;
+}
+
+function publishState() {
+  if (!IS_HOST) publishMsg('state', buildSnapshot());
+}
+
+function publishCmd(type, data = {}) {
+  if (IS_HOST) publishMsg('cmd', { type, ...data });
+}
+
+function handleCommand(msg) {
+  if (IS_HOST || !msg || msg.kind !== 'cmd' || msg.id === LAST_CMD_ID) return;
+  LAST_CMD_ID = msg.id;
+  LAST_HOST_PING = Date.now();
+  if (!HOST_CONNECTED) {
+    HOST_CONNECTED = true;
+    renderTopbar();
+  }
+
+  const c = msg.payload || {};
+  switch (c.type) {
+    case 'ping':
+      publishState();
+      break;
+    case 'addPlayer': {
+      const name = String(c.name || '').trim();
+      if (!name) return;
+      G.players.push({
+        id: 'p_' + Math.random().toString(36).slice(2, 8),
+        name,
+        category: String(c.category || '').trim(),
+        color: TERRITORY_COLORS[G.players.length % TERRITORY_COLORS.length],
+        alive: true
+      });
+      SFX.click();
+      renderTablet();
+      publishState();
+      break;
+    }
+    case 'removePlayer':
+      G.players = G.players.filter(p => p.id !== c.id);
+      renderTablet();
+      publishState();
+      break;
+    case 'updateSettings':
+      if (c.timerSec) G.settings.timerSec = +c.timerSec;
+      if (c.skipPenalty) G.settings.skipPenalty = +c.skipPenalty;
+      if (c.displayMode) G.settings.displayMode = c.displayMode;
+      publishState();
+      break;
+    case 'startGame':
+      startGame();
+      break;
+    case 'random':
+      triggerRandomizer();
+      break;
+    case 'pickNeighbor':
+      if (G.phase !== 'postDuel' && G.phase !== 'pick') return;
+      G.phase = 'pick';
+      const active = getPlayer(G.activePlayerId);
+      G.msg = `${active?.name || ''}: اختر خصمك من الجيران الملامسين!`;
+      renderTablet();
+      publishState();
+      break;
+    case 'startDuel':
+      startDuel(c.defenderId);
+      break;
+    case 'duelStart':
+      if (G.duel && G.phase === 'duel') {
+        G.duel.run = true;
+        G.duel.started = true;
+        G.duel.last = performance.now();
+        SFX.click();
+        renderTablet();
+        publishState();
+      }
+      break;
+    case 'duelPause':
+      if (G.duel && G.phase === 'duel') {
+        G.duel.run = false;
+        SFX.click();
+        renderTablet();
+        publishState();
+      }
+      break;
+    case 'duelCorrect':
+      if (G.duel && G.phase === 'duel' && G.duel.run) {
+        SFX.correct();
+        G.duel.turn = 1 - G.duel.turn;
+        markSeen(G.duel.cat, G.duel.items[G.duel.i]);
+        G.duel.i++;
+        if (G.duel.items.length - G.duel.i < 4) {
+          G.duel.items.push(...buildDuelItems(G.duel.cat, G.duel.items));
+        }
+        preloadNextImages(G.duel, 6);
+        renderTablet();
+        publishState();
+      }
+      break;
+    case 'duelSkip':
+      if (G.duel && G.phase === 'duel' && G.duel.run) {
+        SFX.skip();
+        G.duel.t[G.duel.turn] = Math.max(0, G.duel.t[G.duel.turn] - G.settings.skipPenalty);
+        markSeen(G.duel.cat, G.duel.items[G.duel.i]);
+        G.duel.i++;
+        if (G.duel.items.length - G.duel.i < 4) {
+          G.duel.items.push(...buildDuelItems(G.duel.cat, G.duel.items));
+        }
+        if (G.duel.t[G.duel.turn] <= 0) { finishDuel(); return; }
+        preloadNextImages(G.duel, 6);
+        renderTablet();
+        publishState();
+      }
+      break;
+    case 'backToMenu':
+      G.phase = 'setup';
+      G.duel = null;
+      G.activePlayerId = null;
+      G.winnerInfo = null;
+      G.scanTileIndex = -1;
+      G.players.forEach(p => { p.alive = true; });
+      renderTablet();
+      publishState();
+      break;
+    case 'newGame':
+      window.__seenQ = new Set();
+      G.phase = 'setup';
+      G.duel = null;
+      G.activePlayerId = null;
+      G.winnerInfo = null;
+      renderTablet();
+      publishState();
+      break;
+  }
+}
+
+// ============================================================================
+// 7. واجهة التابلت (شاشة العرض النظيفة فقط - بدون كشف الإجابة)
+// ============================================================================
+const TOP = document.getElementById('topbar');
+const APP = document.getElementById('app');
+const MOD = document.getElementById('modalRoot');
+
+function renderTopbar() {
+  if (IS_HOST) { TOP.style.display = 'none'; return; }
+  TOP.innerHTML = `
+    <div class="flex items-center gap-2.5">
+      <span class="font-black text-lg sm:text-xl gold-text">🎯 الأرضية</span>
+      <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-white/5 border border-white/10 text-amber-300">غرفة: ${esc(ROOM_ID)}</span>
+      <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${HOST_CONNECTED ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30' : 'bg-amber-500/10 text-amber-200 border border-amber-400/25'}">
+        ${HOST_CONNECTED ? '✅ جوال الحكم متصل' : '⏳ بانتظار جوال الحكم'}
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btnMute" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-bold btn-touch">${SFX.muted ? '🔇' : '🔊'}</button>
+      <button id="btnQr" class="px-3.5 py-1.5 rounded-xl bg-amber-500 text-black font-black text-xs sm:text-sm btn-touch">📱 باركود الحكم</button>
+    </div>`;
+  document.getElementById('btnMute').onclick = () => SFX.toggle();
+  document.getElementById('btnQr').onclick = openQrModal;
+}
+
+function openQrModal() {
+  const hostUrl = `${location.href.split('#')[0]}#host=${ROOM_ID}`;
+  MOD.innerHTML = `
+    <div id="qrBg" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="studio-card rounded-3xl p-6 max-w-sm w-full text-center space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-black gold-text">📱 ربط جوال الحكم</h2>
+          <button id="qrClose" class="text-slate-400 hover:text-white text-xl cursor-pointer">✕</button>
+        </div>
+        <p class="text-sm text-slate-300">امسح الباركود بكاميرا جوال الحكم لتتحكم في اللعبة كاملة وترى الإجابات الصحيحة هناك فقط.</p>
+        <div class="bg-white p-3 rounded-2xl inline-block shadow-2xl">
+          <div class="qr-svg w-52 h-52">${makeQR(hostUrl, 6)}</div>
+        </div>
+        <div class="bg-white/5 border border-white/10 rounded-2xl p-3">
+          <div class="text-xs text-slate-400">رمز الغرفة (للإدخال اليدوي)</div>
+          <div class="text-3xl font-black tracking-widest text-amber-300 mt-1">${esc(ROOM_ID)}</div>
+        </div>
+        <a href="${esc(hostUrl)}" target="_blank" class="block w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-bold">فتح وضع الحكم في تبويب آخر (للتجربة)</a>
+      </div>
+    </div>`;
+  MOD.querySelector('#qrBg').onclick = e => { if (e.target.id === 'qrBg') MOD.innerHTML = ''; };
+  MOD.querySelector('#qrClose').onclick = () => { MOD.innerHTML = ''; };
+}
+
+function renderTablet() {
+  if (IS_HOST) return;
+  if (G.phase === 'setup') {
+    const chooser = G.players.find(p => !p.category);
+    const takenBy = {};
+    G.players.forEach(p => { if (p.category) takenBy[p.category] = p; });
+    const hostUrl = `${location.href.split('#')[0]}#host=${ROOM_ID}`;
+    APP.innerHTML = `
+      <div class="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 text-center">
+        <div class="max-w-4xl w-full grid md:grid-cols-[1.2fr_0.8fr] gap-6 items-center">
+          <div class="space-y-4">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-400/30 text-amber-300 text-xs font-bold">شاشة العرض الرئيسية · THE FLOOR</div>
+            <h1 class="text-5xl sm:text-6xl font-black gold-text">🎯 الأرضية</h1>
+            <p class="text-slate-300 text-base sm:text-lg">أضف اللاعبين وابدأ اللعب من <b>جوال الحكم</b> بالضغط على الباركود أو إدخال رمز الغرفة.</p>
+            <div class="studio-card rounded-3xl p-4 min-h-[120px]">
+              <div class="text-xs font-bold text-slate-400 mb-3">اللاعبون المضافون (${G.players.length})</div>
+              <div class="flex flex-wrap gap-2 justify-center">
+                ${G.players.length ? G.players.map(p => `
+                  <span class="px-3.5 py-1.5 rounded-full text-sm font-bold text-white shadow" style="background:${p.color}">
+                    ${esc(p.name)}${p.category ? ` · ${esc(p.category)}` : ''}
+                  </span>`).join('') : '<span class="text-slate-500 text-sm py-3">بانتظار إضافة اللاعبين من جوال الحكم...</span>'}
+              </div>
+            </div>
+            <div class="studio-card rounded-3xl p-4">
+              <div class="text-sm font-black text-amber-300 mb-1">${chooser ? `🎯 دور ${esc(chooser.name)} في اختيار فئته` : (G.players.length ? '✅ كل اللاعبين اختاروا فئاتهم' : 'أضف اللاعبين من جوال الحكم ثم يختار كل لاعب فئته')}</div>
+              <div class="flex flex-wrap gap-1.5 justify-center max-h-64 overflow-y-auto p-1">
+                ${ALL_CATS.map(c => {
+                  const owner = takenBy[c];
+                  return owner
+                    ? `<span class="px-3 py-1.5 rounded-full text-xs font-bold text-white opacity-80" style="background:${owner.color}">${esc(c)} · ${esc(owner.name)}</span>`
+                    : `<button data-pickcat="${esc(c)}" ${chooser ? '' : 'disabled'} class="px-3 py-1.5 rounded-full text-xs font-bold bg-white/5 border border-white/20 btn-touch ${chooser ? 'text-white' : 'text-slate-500'}">${esc(c)}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="studio-card rounded-3xl p-5 flex flex-col items-center gap-3">
+            <div class="text-sm font-black text-amber-300">📱 امسح للتحكم من الجوال</div>
+            <div class="bg-white p-2.5 rounded-2xl shadow-xl">
+              <div class="qr-svg w-44 h-44">${makeQR(hostUrl, 5)}</div>
+            </div>
+            <div class="text-xs text-slate-400">رمز الغرفة</div>
+            <div class="text-3xl font-black tracking-widest text-amber-300">${esc(ROOM_ID)}</div>
+            <div class="text-xs font-bold ${HOST_CONNECTED ? 'text-emerald-400' : 'text-amber-300'}">${HOST_CONNECTED ? '✅ جوال الحكم متصل وجاهز' : '⏳ بانتظار اتصال جوال الحكم...'}</div>
+          </div>
+        </div>
+      </div>`;
+    APP.querySelectorAll('[data-pickcat]').forEach(el => el.onclick = () => {
+      const who = G.players.find(p => !p.category);
+      if (!who) return;
+      who.category = el.dataset.pickcat;
+      SFX.correct();
+      renderTablet();
+      publishState();
+    });
+    return;
+  }
+
+  if (G.phase === 'board' || G.phase === 'randomizing' || G.phase === 'pick' || G.phase === 'postDuel') {
+    const { cols, tiles } = G.grid;
+    const adjIds = (G.activePlayerId && (G.phase === 'pick' || G.phase === 'postDuel'))
+      ? getAdjacentEnemyIds(G.activePlayerId)
+      : [];
+
+    APP.innerHTML = `
+      <div class="flex-1 flex flex-col max-w-6xl w-full mx-auto p-3 sm:p-5 gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xl sm:text-3xl font-black gold-text">${esc(G.msg || 'لوحة الأرضية')}</div>
+          <div class="px-3.5 py-1.5 rounded-full bg-white/5 border border-white/15 text-sm font-bold text-slate-200">المتبقون: ${alivePlayers().length}</div>
+        </div>
+        <div class="flex-1 grid gap-1.5 sm:gap-2 content-stretch" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">
+          ${tiles.map(t => {
+            const p = getPlayer(t.ownerId);
+            if (!p) return '';
+            const isOwnerActive = (G.activePlayerId === p.id);
+            const isNeighbor = adjIds.includes(p.id);
+            const isScanning = (G.phase === 'randomizing' && G.scanTileIndex === t.index);
+            const dim = (G.phase === 'pick' && !isOwnerActive && !isNeighbor);
+            return `
+              <div class="floor-tile min-h-[85px] sm:min-h-[115px] ${isOwnerActive ? 'active-owner' : ''} ${isNeighbor && G.phase === 'pick' ? 'neighbor-pick' : ''} ${isScanning ? 'random-scan' : ''} ${dim ? 'dimmed' : ''}"
+                   style="background:${p.color}">
+                <div class="text-base sm:text-2xl font-black leading-tight">${esc(p.name)}</div>
+                <div class="text-xs sm:text-sm opacity-90 mt-1 font-bold">${esc(p.category)}</div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (G.phase === 'duel' && G.duel) {
+    const d = G.duel;
+    const p0 = getPlayer(d.challengerId);
+    const p1 = getPlayer(d.defenderId);
+    const it = d.items[d.i];
+
+    let visual = `<div class="text-8xl sm:text-[130px] leading-none py-6">${esc(it ? it.c : '⏳')}</div>`;
+    if (it && G.settings.displayMode === 'images' && it.imgUrl) {
+      const cache = preloadImage(it.imgUrl);
+      const ready = cache && cache.status === 'ready';
+      visual = `
+        <div class="relative w-full max-w-lg aspect-[4/3] rounded-3xl overflow-hidden bg-black/50 border-2 border-white/15 flex items-center justify-center shadow-2xl">
+          <img id="clueImg" src="${ready ? esc(it.imgUrl) : ''}" alt="تلميح" class="w-full h-full object-cover" style="display:${ready ? 'block' : 'none'}" onerror="this.style.display='none';document.getElementById('clueFb').style.display='flex';">
+          <div id="clueFb" class="text-8xl sm:text-9xl items-center justify-center" style="display:${ready ? 'none' : 'flex'}">${esc(it.c)}</div>
+        </div>`;
+    }
+
+    APP.innerHTML = `
+      <div class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 grid grid-cols-2 lg:grid-cols-[1fr_1.6fr_1fr] gap-3 sm:gap-5 items-stretch">
+        <div class="rounded-3xl p-4 sm:p-6 flex flex-col items-center justify-center text-center border-4 transition-all ${d.turn === 0 ? 'scale-[1.02] shadow-[0_0_40px_rgba(251,191,36,0.55)] border-amber-300' : 'border-white/15 opacity-75'}"
+             style="background:linear-gradient(160deg,${p0.color},#0c101e)">
+          <div class="text-2xl sm:text-4xl font-black mb-2">${esc(p0.name)}</div>
+          <div id="t0" class="tm text-6xl sm:text-8xl lg:text-9xl font-black ${d.t[0] < 10 ? 'low' : ''}">${fmt(d.t[0])}</div>
+        </div>
+
+        <div class="col-span-2 lg:col-span-1 order-3 lg:order-2 studio-card rounded-3xl p-4 sm:p-6 flex flex-col items-center justify-center gap-4 text-center">
+          <div class="px-5 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-black text-base sm:text-xl">${esc(d.cat)}</div>
+          ${visual}
+          <div class="text-sm font-bold text-slate-400">سؤال #${d.i + 1} · التحكم والإجابة على جوال الحكم فقط 🔒</div>
+        </div>
+
+        <div class="rounded-3xl p-4 sm:p-6 flex flex-col items-center justify-center text-center order-2 lg:order-3 border-4 transition-all ${d.turn === 1 ? 'scale-[1.02] shadow-[0_0_40px_rgba(251,191,36,0.55)] border-amber-300' : 'border-white/15 opacity-75'}"
+             style="background:linear-gradient(160deg,${p1.color},#0c101e)">
+          <div class="text-2xl sm:text-4xl font-black mb-2">${esc(p1.name)}</div>
+          <div id="t1" class="tm text-6xl sm:text-8xl lg:text-9xl font-black ${d.t[1] < 10 ? 'low' : ''}">${fmt(d.t[1])}</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (G.phase === 'win') {
+    const w = getPlayer(G.winnerInfo?.winnerId);
+    APP.innerHTML = `
+      <div class="flex-1 flex items-center justify-center p-6">
+        <div class="studio-card rounded-3xl p-10 max-w-lg w-full text-center space-y-4">
+          <div class="text-7xl">🏆</div>
+          <h2 class="text-4xl sm:text-5xl font-black gold-text">${esc(w ? w.name : '')}</h2>
+          <p class="text-xl text-slate-200 font-bold">البطل الفائز بالأرضية كاملة!</p>
+        </div>
+      </div>`;
+  }
+}
+
+// المؤقت الحي على التابلت + دقات الساعة آخر 10 ثوانٍ
+setInterval(() => {
+  if (IS_HOST || G.phase !== 'duel' || !G.duel || !G.duel.run) return;
+  const d = G.duel;
+  const now = performance.now();
+  const dt = (now - (d.last || now)) / 1000;
+  d.last = now;
+  d.t[d.turn] = Math.max(0, d.t[d.turn] - dt);
+
+  const sec = Math.ceil(d.t[d.turn]);
+  if (sec <= 10 && sec > 0 && sec !== d.lastTickSec) {
+    d.lastTickSec = sec;
+    SFX.tick(sec <= 5);
+  }
+
+  const el = document.getElementById('t' + d.turn);
+  if (el) {
+    el.textContent = fmt(d.t[d.turn]);
+    el.classList.toggle('low', d.t[d.turn] < 10);
+  }
+  if (d.t[d.turn] <= 0) finishDuel();
+}, 100);
+
+// ============================================================================
+// 8. واجهة جوال الحكم (#host=ROOM_ID) - التحكم الكامل + عرض الإجابة الصحيحة فقط
+// ============================================================================
+let HOST_STATE = null;
+let HOST_RCV_TIME = 0;
+
+function renderHostConnectScreen() {
+  APP.innerHTML = `
+    <div class="flex-1 flex items-center justify-center p-5">
+      <div class="studio-card rounded-3xl p-6 max-w-sm w-full text-center space-y-4">
+        <div class="text-4xl">📱</div>
+        <h1 class="text-2xl font-black gold-text">لوحة تحكم الحكم</h1>
+        <p class="text-sm text-slate-300">أدخل رمز الغرفة المكون من 4 أرقام الظاهر على التابلت:</p>
+        <input id="roomIn" maxlength="6" placeholder="مثال: 4821" class="w-full p-3.5 rounded-2xl bg-[#0a0f1c] border-2 border-amber-400/40 text-center text-2xl font-black tracking-widest text-amber-300 outline-none">
+        <button id="roomGo" class="w-full py-3.5 rounded-2xl bg-amber-500 text-black font-black text-lg btn-touch">اتصال بالغرفة</button>
+      </div>
+    </div>`;
+  APP.querySelector('#roomGo').onclick = () => {
+    const val = APP.querySelector('#roomIn').value.trim().toUpperCase();
+    if (!val) return;
+    ROOM_ID = val;
+    location.hash = 'host=' + ROOM_ID;
+    initSync(ROOM_ID, onIncomingMsg);
+    renderHost();
+  };
+}
+
+function renderHost() {
+  if (!IS_HOST) return;
+  const s = HOST_STATE;
+  if (!s) {
+    APP.innerHTML = `
+      <div class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <div class="text-5xl animate-pulse">📡</div>
+        <h2 class="text-xl font-black gold-text">جاري الاتصال بشاشة التابلت...</h2>
+        <p class="text-sm text-slate-400">رمز الغرفة: <b class="text-amber-300">${esc(ROOM_ID)}</b></p>
+        <button id="chgRoom" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold btn-touch">تغيير رمز الغرفة</button>
+      </div>`;
+    APP.querySelector('#chgRoom').onclick = renderHostConnectScreen;
+    return;
+  }
+
+  let content = '';
+
+  if (s.phase === 'setup') {
+    content = `
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-2">
+          <input id="hName" placeholder="اسم اللاعب" class="p-3 rounded-xl bg-[#0a0f1c] border border-white/15 text-white text-sm outline-none">
+          <input id="hCat" placeholder="الفئة (اختياري)" class="p-3 rounded-xl bg-[#0a0f1c] border border-white/15 text-white text-sm outline-none">
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${ALL_CATS.map(c => `<button data-cat="${esc(c)}" class="px-2.5 py-1 rounded-full bg-white/5 border border-white/15 text-xs font-bold btn-touch">${esc(c)}</button>`).join('')}
+        </div>
+        <button id="hAdd" class="w-full py-3 rounded-xl bg-amber-500 text-black font-black text-base btn-touch">➕ إضافة اللاعب</button>
+
+        <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">المؤقت</label>
+            <select id="hTimer" class="w-full p-2 rounded-xl bg-[#0a0f1c] border border-white/15 text-xs font-bold">
+              ${[30, 45, 60, 90].map(v => `<option value="${v}" ${s.settings.timerSec === v ? 'selected' : ''}>${v}ث</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">خصم السكيب</label>
+            <select id="hSkip" class="w-full p-2 rounded-xl bg-[#0a0f1c] border border-white/15 text-xs font-bold">
+              ${[2, 3, 5].map(v => `<option value="${v}" ${s.settings.skipPenalty === v ? 'selected' : ''}>−${v}ث</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">العرض</label>
+            <select id="hMode" class="w-full p-2 rounded-xl bg-[#0a0f1c] border border-white/15 text-xs font-bold">
+              <option value="images" ${s.settings.displayMode === 'images' ? 'selected' : ''}>صور</option>
+              <option value="emoji" ${s.settings.displayMode === 'emoji' ? 'selected' : ''}>إيموجي</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 max-h-40 overflow-y-auto pt-1">
+          ${s.players.map(p => `
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-sm">
+              <span class="flex items-center gap-2 font-bold">
+                <span class="w-3 h-3 rounded-full" style="background:${p.color}"></span>
+                ${esc(p.name)} ${p.category ? `<span class="text-xs text-amber-300">· ${esc(p.category)}</span>` : ''}
+              </span>
+              <button data-rm="${p.id}" class="text-red-400 font-bold btn-touch">✕</button>
+            </div>`).join('')}
+        </div>
+
+        <button id="hStart" ${s.players.length < 2 ? 'disabled' : ''} class="w-full py-4 rounded-2xl bg-emerald-500 text-emerald-950 font-black text-xl btn-touch">🚀 ابدأ اللعبة (${s.players.length})</button>
+      </div>`;
+  } else if (s.phase === 'board' || s.phase === 'randomizing') {
+    content = `
+      <div class="text-center py-4 space-y-4">
+        <div class="text-slate-300 font-bold">${esc(s.msg)}</div>
+        <button data-cmd="random" class="w-full py-5 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 text-black font-black text-xl btn-touch">🎲 اختيار عشوائي</button>
+      </div>`;
+  } else if (s.phase === 'pick') {
+    const active = s.players.find(p => p.id === s.activePlayerId);
+    const neighbors = s.players.filter(p => (s.adjacentEnemyIds || []).includes(p.id));
+    content = `
+      <div class="space-y-3">
+        <div class="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-center">
+          <div class="text-xs text-amber-200">المتحدّي الحالي</div>
+          <div class="text-xl font-black text-amber-300">${esc(active?.name || '')}</div>
+          <div class="text-xs text-slate-300 mt-1">اختر أحد الجيران الملامسين لأرضه فقط:</div>
+        </div>
+        <div class="space-y-2">
+          ${neighbors.map(n => `
+            <button data-def="${n.id}" class="w-full p-3.5 rounded-2xl bg-white/10 border-2 border-emerald-400/60 flex items-center justify-between font-black btn-touch">
+              <span class="flex items-center gap-2.5">
+                <span class="w-4 h-4 rounded-full" style="background:${n.color}"></span>
+                <span>${esc(n.name)}</span>
+              </span>
+              <span class="text-xs text-emerald-300">${esc(n.category)}</span>
+            </button>`).join('')}
+        </div>
+      </div>`;
+  } else if (s.phase === 'duel' && s.duel) {
+    const d = s.duel;
+    content = `
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-2 text-center">
+          <div class="p-2.5 rounded-2xl border-2 ${d.turn === 0 ? 'border-amber-300' : 'border-white/10 opacity-70'}" style="background:${d.p0Color}">
+            <div class="font-bold text-xs">${esc(d.p0Name)}</div>
+            <div id="ht0" class="text-3xl font-black tm">${fmt(d.t[0])}</div>
+          </div>
+          <div class="p-2.5 rounded-2xl border-2 ${d.turn === 1 ? 'border-amber-300' : 'border-white/10 opacity-70'}" style="background:${d.p1Color}">
+            <div class="font-bold text-xs">${esc(d.p1Name)}</div>
+            <div id="ht1" class="text-3xl font-black tm">${fmt(d.t[1])}</div>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-black/40 border border-white/10 text-center">
+          <div class="text-xs text-amber-300 font-bold mb-1">${esc(d.cat)} · سؤال #${d.idx}</div>
+          <div class="text-5xl mb-2">${esc(d.clue || '⏳')}</div>
+          <div class="p-3 rounded-xl bg-emerald-500/20 border-2 border-emerald-400 text-emerald-200 font-black text-2xl">${esc(d.ans || '—')}</div>
+        </div>
+
+        ${d.run ? `
+          <button data-cmd="duelCorrect" class="w-full py-5 rounded-2xl bg-emerald-500 text-emerald-950 font-black text-2xl btn-touch">✓ صح (تبديل الدور)</button>
+          <button data-cmd="duelSkip" class="w-full py-4 rounded-2xl bg-amber-400 text-amber-950 font-black text-xl btn-touch">⏭ سكيب (−${s.settings.skipPenalty}ث)</button>
+          <button data-cmd="duelPause" class="w-full py-3 rounded-2xl bg-white/10 font-bold btn-touch">⏸ إيقاف مؤقت</button>
+        ` : `
+          <button data-cmd="duelStart" class="w-full py-5 rounded-2xl bg-gradient-to-l from-orange-500 to-amber-500 text-black font-black text-2xl btn-touch">${d.started ? '▶ كمّل المواجهة' : '▶ ابدأ المواجهة'}</button>
+        `}
+      </div>`;
+  } else if (s.phase === 'postDuel') {
+    const w = s.players.find(p => p.id === s.winnerInfo?.winnerId);
+    content = `
+      <div class="text-center space-y-3 py-2">
+        <div class="text-2xl font-black gold-text">🏆 فاز ${esc(w?.name || '')}!</div>
+        <p class="text-xs text-slate-300">استولى على ${s.winnerInfo?.conqueredCount || 1} مربعات وتوسّعت أرضه.</p>
+        <button data-cmd="pickNeighbor" class="w-full py-4 rounded-2xl bg-emerald-500 text-emerald-950 font-black text-lg btn-touch">⚔️ أكمّل وأختار جار جديد</button>
+        <button data-cmd="random" class="w-full py-4 rounded-2xl bg-amber-500 text-black font-black text-lg btn-touch">🎲 اختيار عشوائي</button>
+      </div>`;
+  } else if (s.phase === 'win') {
+    const w = s.players.find(p => p.id === s.winnerInfo?.winnerId);
+    content = `
+      <div class="text-center space-y-4 py-4">
+        <div class="text-5xl">🏆</div>
+        <div class="text-2xl font-black gold-text">الفائز بالأرضية: ${esc(w?.name || '')}</div>
+        <button data-cmd="newGame" class="w-full py-4 rounded-2xl bg-amber-500 text-black font-black text-xl btn-touch">🔄 لعبة جديدة</button>
+      </div>`;
+  }
+
+  // حفظ ما يكتبه الحكم قبل إعادة الرسم (حتى لا تختفي الكيبورد ولا ينحذف الاسم)
+  const _ae = document.activeElement;
+  const _keep = {};
+  ['hName', 'hCat'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) _keep[id] = el.value;
+  });
+  const _focusId = (_ae && (_ae.id === 'hName' || _ae.id === 'hCat')) ? _ae.id : null;
+  const _selS = _focusId ? _ae.selectionStart : null;
+  const _selE = _focusId ? _ae.selectionEnd : null;
+
+  APP.innerHTML = `
+    <div class="max-w-md w-full mx-auto p-3 space-y-3">
+      <div class="studio-card rounded-2xl px-4 py-2.5 flex items-center justify-between">
+        <span class="font-black text-sm">📱 حكم الأرضية (${esc(ROOM_ID)})</span>
+        <span id="hostConnBadge" class="${mqttReady ? 'text-emerald-400' : 'text-amber-400'} font-bold text-xs">${mqttReady ? '● متصل بالشبكة' : '○ جاري الاتصال...'}</span>
+      </div>
+      ${s.phase !== 'setup' ? '<button id="hBack" class="w-full py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm font-bold btn-touch">⬅️ القائمة الرئيسية (تعديل اللاعبين)</button>' : ''}
+      <div class="studio-card rounded-3xl p-4">${content}</div>
+    </div>`;
+
+  // ربط الأحداث على جوال الحكم
+  const $ = id => APP.querySelector(id);
+
+  // استرجاع النص والتركيز بعد إعادة الرسم
+  Object.keys(_keep).forEach(id => { const el = document.getElementById(id); if (el) el.value = _keep[id]; });
+  if (_focusId) {
+    const el = document.getElementById(_focusId);
+    if (el) {
+      el.focus({ preventScroll: true });
+      try { el.setSelectionRange(_selS, _selE); } catch (e) {}
+    }
+  }
+  APP.querySelectorAll('[data-cat]').forEach(el => el.onclick = () => { const inp = $('#hCat'); if (inp) inp.value = el.dataset.cat; });
+  APP.querySelectorAll('[data-rm]').forEach(el => el.onclick = () => publishCmd('removePlayer', { id: el.dataset.rm }));
+  APP.querySelectorAll('[data-cmd]').forEach(el => el.onclick = () => publishCmd(el.dataset.cmd));
+  APP.querySelectorAll('[data-def]').forEach(el => el.onclick = () => publishCmd('startDuel', { defenderId: el.dataset.def }));
+
+  if ($('#hAdd')) $('#hAdd').onclick = () => {
+    const name = $('#hName').value.trim();
+    const category = $('#hCat').value.trim();
+    if (!name) return;
+    publishCmd('addPlayer', { name, category });
+    $('#hName').value = '';
+    $('#hCat').value = '';
+  };
+  if ($('#hStart')) $('#hStart').onclick = () => publishCmd('startGame');
+  if ($('#hBack')) $('#hBack').onclick = () => {
+    if (confirm('الرجوع للقائمة الرئيسية؟ ستنتهي الجولة الحالية ويبقى اللاعبون للتعديل.')) publishCmd('backToMenu');
+  };
+  const sendSet = () => publishCmd('updateSettings', {
+    timerSec: $('#hTimer')?.value,
+    skipPenalty: $('#hSkip')?.value,
+    displayMode: $('#hMode')?.value
+  });
+  if ($('#hTimer')) $('#hTimer').onchange = sendSet;
+  if ($('#hSkip')) $('#hSkip').onchange = sendSet;
+  if ($('#hMode')) $('#hMode').onchange = sendSet;
+}
+
+// تحديث سلس لمؤقتي الجوال أثناء تشغيل الجولة
+setInterval(() => {
+  if (!IS_HOST || !HOST_STATE || HOST_STATE.phase !== 'duel' || !HOST_STATE.duel || !HOST_STATE.duel.run) return;
+  const d = HOST_STATE.duel;
+  const elapsed = (performance.now() - HOST_RCV_TIME) / 1000;
+  [0, 1].forEach(idx => {
+    const el = document.getElementById('ht' + idx);
+    if (!el) return;
+    const val = d.turn === idx ? Math.max(0, d.t[idx] - elapsed) : d.t[idx];
+    el.textContent = fmt(val);
+  });
+}, 120);
+
+// ============================================================================
+// 9. استقبال الرسائل وتشغيل التطبيق
+// ============================================================================
+function onIncomingMsg(msg) {
+  if (!msg) return;
+  if (IS_HOST && msg.kind === 'state') {
+    HOST_STATE = msg.payload;
+    HOST_RCV_TIME = performance.now();
+    const _a = document.activeElement;
+    const _typing = _a && (_a.id === 'hName' || _a.id === 'hCat');
+    const _same = window.__lastHostSnap === JSON.stringify(HOST_STATE);
+    window.__lastHostSnap = JSON.stringify(HOST_STATE);
+    if (!(_typing && HOST_STATE && HOST_STATE.phase === 'setup') && !(_same && document.getElementById('hostConnBadge'))) renderHost();
+  } else if (!IS_HOST && msg.kind === 'cmd') {
+    handleCommand(msg);
+  }
+}
+
+if (IS_HOST) {
+  renderTopbar();
+  if (!hashMatch[1]) {
+    renderHostConnectScreen();
+  } else {
+    initSync(ROOM_ID, onIncomingMsg);
+    renderHost();
+    setInterval(() => publishCmd('ping'), 3000);
+  }
+} else {
+  renderTopbar();
+  renderTablet();
+  initSync(ROOM_ID, onIncomingMsg);
+  setInterval(() => {
+    if (HOST_CONNECTED && Date.now() - LAST_HOST_PING > 9500) {
+      HOST_CONNECTED = false;
+      renderTopbar();
+    }
+    publishState();
+  }, 2500);
+}
+</script>
+</body>
+</html>
